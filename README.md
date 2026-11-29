@@ -12,6 +12,8 @@
   - chunk
   - chunkIntoN 
   - chunkWithMinSize
+  - chunkify
+  - extremum
 - **[colorUtils.js](https://github.com/gpizzimenti/js-utils/blob/main/colorUtils.js):**
   - HexToRGB _(returns numeric `[r, g, b]`, accepts `#RGB`/`#RRGGBB` with or without `#`, throws on invalid input)_
   - HexToHSL
@@ -30,11 +32,15 @@
   - isScrollable
   - isInView
   - stripHtmlTags
+  - setIntersectionObserverItems
 - **[execUtils.js](https://github.com/gpizzimenti/js-utils/blob/main/execUtils.js):**
   - nextFrame
   - softExec
   - debounce
   - throttle
+  - createDeferred
+  - settleDeferredByKey
+  - runNow
 - **[formUtils.js](https://github.com/gpizzimenti/js-utils/blob/main/formUtils.js):**
   - serializeForm
   - serializeFormToJSON
@@ -42,6 +48,7 @@
   - escapeHtmlAttributeValue
   - isFormElementBlank
   - disableBlankInputs
+  - enableBlankInputs
   - getFormElementDisplayValue
 - **[geoUtils.js](https://github.com/gpizzimenti/js-utils/blob/main/geoUtils.js):**
   - DecimalToDMS _(optional `precision` for seconds; `DecimaltoDMS` kept as deprecated alias)_

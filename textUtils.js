@@ -1,4 +1,4 @@
-import { escapeHtml } from "../domUtils/domUtils.min.js";
+import { escapeHtml } from "./domUtils.min.js";
 
 //some code from from https://stackoverflow.com/a/68640371
 
