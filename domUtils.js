@@ -17,28 +17,36 @@ export const unescapeHtml = (html) => {
 /*-----------------------------------------------------------------------------------------------*/
 
 export const index = (element) =>
-	Array.from(element.parentElement.children).indexOf(element);
+	element?.parentElement
+		? Array.from(element.parentElement.children).indexOf(element)
+		: -1;
 
 /*-----------------------------------------------------------------------------------------------*/
 
-export const getCSSVariable = (name, context) =>
-	typeof window !== "undefined" &&
-	window
+export const getCSSVariable = (name, context) => {
+	if (typeof window === "undefined") return "";
+	return window
 		.getComputedStyle(context || document.documentElement)
-		?.getPropertyValue(name);
+		.getPropertyValue(name)
+		.trim();
+};
 
 /*----------------------------------------------------------------*/
 
 export function getLang(dflt) {
-	let lang = document.querySelector("html").getAttribute("lang");
+	// Priorità: <html lang> della pagina, poi lingua del browser, poi dflt, poi "en".
+	const htmlLang = document.documentElement.getAttribute("lang")?.trim();
+	if (htmlLang) return htmlLang.toLowerCase().split("-")[0];
 
-	if (!lang && navigator.language) {
-		const locale = new Intl.Locale(navigator.language);
-		lang = locale.language;
+	// Intl.Locale lancia RangeError su tag mancanti o non validi: in quel caso si passa al fallback.
+	try {
+		const browserLang = new Intl.Locale(navigator.language).language;
+		if (browserLang) return browserLang;
+	} catch {
+		/* navigator.language assente o non valido */
 	}
 
-	if (lang) return lang.toLowerCase().split("-")[0];
-	else return dflt;
+	return dflt || "en";
 }
 
 /*----------------------------------------------------------------*/
@@ -48,7 +56,7 @@ export function getBase() {
 }
 
 /*-----------------------------------------------------------------------------------------------*/
-/* vibe-coded with  Claude */
+
 /**
  * @param {Element} el - The starting DOM element
  * @param {boolean} isNext - true for next siblings, false for previous
@@ -87,33 +95,44 @@ export const isScrollable = (element) => {
 	const clientWidth = element.clientWidth;
 	const clientHeight = element.clientHeight;
 
-	const overflowY = window.getComputedStyle(element)["overflow-y"];
-	const overflowX = window.getComputedStyle(element)["overflow-x"];
+	const style = window.getComputedStyle(element);
+	// <html>/<body> (o lo scrollingElement) scorrono anche con overflow "visible":
+	// è il viewport a fare da contenitore di scroll.
+	const isRootScroller =
+		element === document.scrollingElement ||
+		element === document.documentElement ||
+		element === document.body;
+	const scrollsOn = (overflow) =>
+		overflow === "scroll" ||
+		overflow === "auto" ||
+		overflow === "overlay" ||
+		(isRootScroller && overflow === "visible");
 
-	const _hasV =
-		(overflowY === "scroll" || overflowY === "auto") &&
-		scrollHeight > clientHeight;
-	const _hasH =
-		(overflowX === "scroll" || overflowX === "auto") &&
-		scrollWidth > clientWidth;
-	const _canScrollLeft = scrollLeft > 0;
-	const _canScrollRight = scrollLeft < scrollWidth - clientWidth;
-	const _canScrollTop = scrollTop > 0;
-	const _canScrollDown = scrollTop < scrollHeight - clientHeight;
+	const HasV = scrollsOn(style.overflowY) && scrollHeight > clientHeight;
+	const HasH = scrollsOn(style.overflowX) && scrollWidth > clientWidth;
+	// up/down/left/right indicano solo se c'è ancora spazio da scorrere in quella direzione,
+	// indipendentemente da overflow: un contenitore con overflow "hidden" può essere fatto
+	// scorrere via script (es. pulsanti prev/next di ScrollableList).
+	// 1px tolerance: scroll offsets are fractional with zoom / high-density displays,
+	// so exact comparisons leave "can scroll" true at the very ends.
+	const TOLERANCE = 1;
+	const CanScrollLeft = scrollLeft > TOLERANCE;
+	const CanScrollRight = scrollLeft < scrollWidth - clientWidth - TOLERANCE;
+	const CanScrollTop = scrollTop > TOLERANCE;
+	const CanScrollDown = scrollTop < scrollHeight - clientHeight - TOLERANCE;
 
 	return {
-		vertical: _hasV,
-		horizontal: _hasH,
-		both: _hasV && _hasH,
-		up: _canScrollTop,
-		down: _canScrollDown,
-		left: _canScrollLeft,
-		right: _canScrollRight,
+		vertical: HasV,
+		horizontal: HasH,
+		both: HasV && HasH,
+		up: CanScrollTop,
+		down: CanScrollDown,
+		left: CanScrollLeft,
+		right: CanScrollRight,
 	};
 };
 
 /*---------------------------------------------------------------------------------------*/
-/* vibe-coded with  Claude */
 /**
  * @param {Element} el
  * @param {{ partial?: boolean, root?: Element|null }} [opts]
@@ -142,13 +161,55 @@ export const isInView = (el, { partial = true, root = null } = {}) => {
 };
 
 /*---------------------------------------------------------------------------------------*/
-/* vibe-coded with  Claude */
+
+const VOID_ELEMENTS = new Set([
+	"area",
+	"base",
+	"br",
+	"col",
+	"embed",
+	"hr",
+	"img",
+	"input",
+	"link",
+	"meta",
+	"source",
+	"track",
+	"wbr",
+]);
+
+const URL_ATTRIBUTES = new Set([
+	"href",
+	"src",
+	"action",
+	"formaction",
+	"poster",
+	"cite",
+	"background",
+	"xlink:href",
+]);
+
+const SAFE_URL_SCHEMES = new Set(["http:", "https:", "mailto:", "tel:"]);
+
+const isSafeUrl = (value) => {
+	// I browser ignorano spazi e caratteri di controllo dentro lo schema ("java\tscript:")
+	const compact = String(value).replace(/[\u0000-\u0020\u007f]/g, "");
+	const scheme = compact.match(/^([a-z][a-z\d+.-]*:)/i)?.[1];
+	return !scheme || SAFE_URL_SCHEMES.has(scheme.toLowerCase());
+};
+
 /**
  * Strips HTML tags using DOMParser, with optional whitelist of tags to preserve.
+ * Il testo viene sempre ri-escapato; gli attributi on* non passano mai; negli attributi URL
+ * (href, src, action, ...) sono ammessi solo URL relativi e gli schemi http, https, mailto, tel.
  *
  * @param {string} html - The HTML string to process.
- * @param {string[]} [allowedTags=[]] - Tags to preserve (e.g. ['a', 'strong']).
- * @param {string[]} [allowedAttributes=[]] - Attributes to preserve (e.g. ['class', 'data']).
+ * @param {string[]|"minimal"} [allowedTags=[]] - Tags to preserve (e.g. ['a', 'strong']),
+ *   oppure il nome di una whitelist predefinita ("minimal").
+ * @param {string[]} [allowedAttributes=[]] - Attributes to preserve (e.g. ['class', 'data-*']).
+ *   Una voce che termina con "*" vale come prefisso.
+ * @param {boolean} [externalAnchors=false] - Se true, sui tag <a> conservati imposta href assoluto
+ *   (se sicuro), target="_blank" e rel="nofollow noopener noreferrer", ignorando quelli originali.
  * @returns {string} - The cleaned string.
  */
 export const stripHtmlTags = (
@@ -199,10 +260,15 @@ export const stripHtmlTags = (
 		? allowedTags.map((t) => t.toLowerCase())
 		: (typeof allowedTags === "string" && whitelists[allowedTags]) || [];
 
+	const isAttributeAllowed = (name) =>
+		allowedAttributes.some((rule) =>
+			rule.endsWith("*") ? name.startsWith(rule.slice(0, -1)) : rule === name,
+		);
+
 	function processNode(node) {
-		// Text nodes — keep as-is
+		// Text nodes — re-escaped, altrimenti "&lt;script&gt;" tornerebbe markup attivo
 		if (node.nodeType === Node.TEXT_NODE) {
-			return node.textContent;
+			return escapeHtml(node.textContent);
 		}
 
 		// Element nodes
@@ -211,26 +277,36 @@ export const stripHtmlTags = (
 			const children = Array.from(node.childNodes).map(processNode).join("");
 
 			if (allowed.includes(tag)) {
-				// Rebuild the tag with its attributes
-				let attrs = Array.from(node.attributes)
-					.map((a) =>
-						tag === "a" &&
-						externalAnchors &&
-						(["target", "rel", "href"].includes(a.name) ||
-							a.name.startsWith("on"))
-							? ""
-							: allowedAttributes.includes(a.name)
-								? `${a.name}="${escapeHtml(a.value)}"`
-								: "",
-					)
-					.join(" ");
+				const isExternalAnchor = tag === "a" && externalAnchors;
 
-				if (tag === "a" && externalAnchors) {
-					attrs += `${attrs ? " " : ""}href="${escapeHtml(node.href)}" target="_blank" rel="nofollow noopener noreferrer"`;
+				// Rebuild the tag with its attributes
+				const attrs = Array.from(node.attributes)
+					.filter((a) => {
+						const name = a.name.toLowerCase();
+						if (name.startsWith("on")) return false;
+						if (isExternalAnchor && ["target", "rel", "href"].includes(name))
+							return false;
+						if (!isAttributeAllowed(name)) return false;
+						if (URL_ATTRIBUTES.has(name) && !isSafeUrl(a.value)) return false;
+						return true;
+					})
+					.map((a) => `${a.name}="${escapeHtml(a.value)}"`);
+
+				if (isExternalAnchor) {
+					const rawHref = node.getAttribute("href");
+					if (rawHref?.trim() && isSafeUrl(rawHref)) {
+						attrs.push(
+							`href="${escapeHtml(node.href)}"`,
+							'target="_blank"',
+							'rel="nofollow noopener noreferrer"',
+						);
+					}
 				}
 
-				const openTag = attrs ? `<${tag} ${attrs}>` : `<${tag}>`;
-				return `${openTag}${children}</${tag}>`;
+				const openTag = attrs.length
+					? `<${tag} ${attrs.join(" ")}>`
+					: `<${tag}>`;
+				return VOID_ELEMENTS.has(tag) ? openTag : `${openTag}${children}</${tag}>`;
 			}
 
 			// Disallowed tag — drop the tag but keep its inner content
@@ -242,5 +318,82 @@ export const stripHtmlTags = (
 
 	return Array.from(doc.body.childNodes).map(processNode).join("");
 };
+
+/*-----------------------------------------------------------------------------------------------*/
+
+/**
+ * @returns {IntersectionObserver|false} The observer (so callers can disconnect it),
+ *   or false when no elements were provided.
+ */
+export function setIntersectionObserverItems(options) {
+	if (!options?.elements) {
+		return false;
+	}
+
+	// Accetta un singolo Element, NodeList, HTMLCollection, Array o Set (duplicati rimossi)
+	const elements =
+		options.elements instanceof Element
+			? [options.elements]
+			: Array.from(new Set(options.elements));
+
+	if (!elements.length) {
+		return false;
+	}
+
+	let intersectionObserver;
+	let itemsObserved = elements.length;
+
+	const onIntersection = function onIntersection(entries) {
+		entries.forEach((entry) => {
+			if (entry.isIntersecting) {
+				options.callbackIn?.(entry);
+
+				if (!options.dontUnobserve && intersectionObserver) {
+					intersectionObserver.unobserve(entry.target);
+					itemsObserved -= 1;
+
+					if (itemsObserved === 0) {
+						intersectionObserver.disconnect();
+						intersectionObserver = null;
+						options.callbackCompleted?.();
+					}
+				}
+			} else if (options.callbackOut) {
+				options.callbackOut(entry);
+			}
+		});
+	};
+
+	let observerOptions;
+
+	if (
+		options.root ||
+		options.rootMargin ||
+		options.threshold !== undefined
+	) {
+		observerOptions = {};
+
+		if (options.root) {
+			observerOptions.root = options.root;
+		}
+		if (options.rootMargin) {
+			observerOptions.rootMargin = options.rootMargin;
+		}
+		if (options.threshold !== undefined) {
+			observerOptions.threshold = options.threshold;
+		}
+	}
+
+	intersectionObserver = new IntersectionObserver(
+		onIntersection,
+		observerOptions,
+	);
+
+	elements.forEach((element) => {
+		intersectionObserver.observe(element);
+	});
+
+	return intersectionObserver;
+}
 
 /*-----------------------------------------------------------------------------------------------*/

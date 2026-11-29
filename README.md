@@ -13,9 +13,9 @@
   - chunkIntoN 
   - chunkWithMinSize
 - **[colorUtils.js](https://github.com/gpizzimenti/js-utils/blob/main/colorUtils.js):**
-  - HexToRGB
+  - HexToRGB _(returns numeric `[r, g, b]`, accepts `#RGB`/`#RRGGBB` with or without `#`, throws on invalid input)_
   - HexToHSL
-  - HSLToRGB
+  - HSLToRGB _(returns numeric `[r, g, b]` in the 0-255 range; hue is normalized, so 360 or negative values are accepted)_
   - HSLToHex
   - invertColor
   - getColorForPositiveInteger
@@ -44,13 +44,20 @@
   - disableBlankInputs
   - getFormElementDisplayValue
 - **[geoUtils.js](https://github.com/gpizzimenti/js-utils/blob/main/geoUtils.js):**
-  - DecimaltoDMS
+  - DecimalToDMS _(optional `precision` for seconds; `DecimaltoDMS` kept as deprecated alias)_
   - DMSToDecimal
-  - formatDecimalToDMS
-  - formatDMSToDecimal
+  - formatDecimalToDMS _(optional `precision` for seconds)_
+  - formatDMSToDecimal _(accepts two DMS strings, also with decimal seconds, or the object returned by `formatDecimalToDMS`)_
   - haversineDistance
-  - polylineSegment
+  - polylineSegment _(returns the segment oriented from start to end)_
   - reverseCoordinates
+- **[imageUtils.js](https://github.com/gpizzimenti/js-utils/blob/main/imageUtils.js):**
+  - getOrientation
+  - getMimeType
+  - getImageSize
+  - getImageMetadata
+  - clearImageMetadata
+  - setImageMetadata
 - **[textUtils.js](https://github.com/gpizzimenti/js-utils/blob/main/textUtils.js):** <sup>1</sup>
   - extractAnchors
   - emailify

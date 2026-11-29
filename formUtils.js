@@ -1,21 +1,20 @@
 /*-----------------------------------------------------------------------------------------------*/
 
 export const serializeForm = (form, skipBlanks = true) => {
-	let formData = new FormData(form);
+	const params = new URLSearchParams();
 
-	if (skipBlanks) {
-		const filteredFormData = new FormData();
-		for (var [key, value] of Array.from(formData.entries())) {
-			if (value !== "" && value !== null && value !== undefined) {
-				filteredFormData.append(key, value);
-			}
-		}
-		formData = filteredFormData;
+	for (const [key, value] of new FormData(form)) {
+		// I File non sono serializzabili in query string: si usa il nome del file
+		// (un input file vuoto produce un File con nome "").
+		const str = value instanceof File ? value.name : value;
+
+		// Stesso criterio di isFormElementBlank: i valori fatti di soli spazi sono vuoti
+		if (skipBlanks && str.trim() === "") continue;
+
+		params.append(key, str);
 	}
 
-	const qsString = new URLSearchParams(formData).toString();
-
-	return qsString;
+	return params.toString();
 };
 
 /*-----------------------------------------------------------------------------------------------*/
@@ -39,7 +38,7 @@ export const serializeFormToJSON = (form) => {
 export const deserializeQueryStringToFormData = (qs) => {
 	const formData = new FormData();
 
-	const params = new URLSearchParams(qs || window.location.search);
+	const params = new URLSearchParams(qs ?? window.location.search);
 
 	for (const [key, value] of params) {
 		formData.append(key, value);
@@ -50,6 +49,14 @@ export const deserializeQueryStringToFormData = (qs) => {
 
 /*-----------------------------------------------------------------------------------------------*/
 
+const BLANK_DISABLED_ATTR = "data-blank-disabled";
+
+/**
+ * Disabilita i campi vuoti (così non vengono inviati) e li marca per poterli riabilitare
+ * con enableBlankInputs (es. su "pageshow" quando la pagina torna dalla bfcache).
+ *
+ * @returns {Element[]} I campi disabilitati.
+ */
 export const disableBlankInputs = (form, options = {}) => {
 	const {
 		excludeTypes = ["hidden", "submit", "button", "reset"],
@@ -57,6 +64,7 @@ export const disableBlankInputs = (form, options = {}) => {
 	} = options;
 
 	const inputs = form.querySelectorAll("input, textarea, select");
+	const disabled = [];
 
 	inputs.forEach((input) => {
 		// Skip excluded input types
@@ -66,37 +74,61 @@ export const disableBlankInputs = (form, options = {}) => {
 		if (excludeSelectors.some((selector) => input.matches(selector))) return;
 
 		// Check if value is blank and disable
+		// Già disabilitato dall'applicazione: non va toccato (né riabilitato dopo)
+		if (input.disabled) return;
+
 		if (isFormElementBlank(input)) {
 			input.disabled = true;
+
+			let className = "";
 			if (options.className)
-				if (options.className === true || options.className === "true") {
-					input.classList.add("hasbeen-blanked");
-				} else {
-					input.classList.add(options.className);
-				}
+				className =
+					options.className === true || options.className === "true"
+						? "blank-disabled"
+						: options.className;
+
+			if (className) input.classList.add(className);
+			input.setAttribute(BLANK_DISABLED_ATTR, className);
+			disabled.push(input);
 		}
+	});
+
+	return disabled;
+};
+
+/*-----------------------------------------------------------------------------------------------*/
+
+/**
+ * Riabilita i campi disabilitati da disableBlankInputs e rimuove la classe eventualmente aggiunta.
+ */
+export const enableBlankInputs = (form) => {
+	form.querySelectorAll(`[${BLANK_DISABLED_ATTR}]`).forEach((input) => {
+		const className = input.getAttribute(BLANK_DISABLED_ATTR);
+		if (className) input.classList.remove(className);
+		input.removeAttribute(BLANK_DISABLED_ATTR);
+		input.disabled = false;
 	});
 };
 
 /*-----------------------------------------------------------------------------------------------*/
 
 export const isFormElementBlank = (element) => {
-	// Empty string
-	if (!element || !element.value || element.value.trim() === "") return true;
+	if (!element) return true;
 
-	// For select elements, check if no option is selected or default option
-	if (element.tagName === "SELECT") {
-		return (
-			element.selectedIndex === 0 && element.options[0].value.trim() === ""
-		);
-	}
-
-	// For checkboxes/radio buttons, consider unchecked as blank
+	// For checkboxes/radio buttons, consider unchecked as blank (il value non conta)
 	if (element.type === "checkbox" || element.type === "radio") {
 		return !element.checked;
 	}
 
-	return false;
+	// For select elements: blank if no selected option has a non-empty value
+	if (element.tagName === "SELECT") {
+		return !Array.from(element.selectedOptions).some(
+			(option) => option.value.trim() !== "",
+		);
+	}
+
+	// Empty string (or whitespace only)
+	return !element.value || element.value.trim() === "";
 };
 
 /*-----------------------------------------------------------------------------------------------*/
@@ -113,10 +145,12 @@ export const getFormElementDisplayValue = (element) => {
 			case "checkbox":
 			case "radio":
 				if (!element.checked) return "";
-				// Try to find associated label
-				if (element.id) {
-					const label = document.querySelector(`label[for="${element.id}"]`);
-					if (label) return label.innerText.trim();
+				// Associated label: element.labels copre sia label[for=id] sia la label
+				// che contiene l'input, senza costruire selettori con l'id
+				{
+					const label = element.labels?.[0];
+					const labelText = label?.innerText.trim();
+					if (labelText) return labelText;
 				}
 				// Fallback to value or empty
 				return element.value || "";

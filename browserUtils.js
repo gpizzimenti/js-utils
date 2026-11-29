@@ -21,7 +21,7 @@ export const isSmallFormat = (trigger = 800) => {
 /*---------------------------------------------------------------------------------------*/
 
 export const browserData = () =>
-	new Promise((resolve, _reject) => {
+	new Promise((resolve) => {
 		if (navigator.userAgentData) {
 			const hints = [
 				"architecture",

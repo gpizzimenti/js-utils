@@ -1,33 +1,48 @@
 /*-----------------------------------------------------------------------------------------------*/
 
-export const HexToRGB = (H) => {
-	let r = 0;
-	let g = 0;
-	let b = 0;
-	if (H.length === 4) {
-		r = `0x${H[1]}${H[1]}`;
-		g = `0x${H[2]}${H[2]}`;
-		b = `0x${H[3]}${H[3]}`;
-	} else if (H.length === 7) {
-		r = `0x${H[1]}${H[2]}`;
-		g = `0x${H[3]}${H[4]}`;
-		b = `0x${H[5]}${H[6]}`;
+// Accepts "#RGB", "#RRGGBB", "RGB" or "RRGGBB" and returns the 6-digit form without "#".
+const normalizeHex = (hex) => {
+	if (typeof hex !== "string") {
+		throw new Error("Invalid HEX color.");
 	}
 
-	return [r, g, b];
+	let HEX = hex.trim();
+
+	if (HEX.indexOf("#") === 0) {
+		HEX = HEX.slice(1);
+	}
+	// convert 3-digit hex to 6-digits.
+	if (HEX.length === 3) {
+		HEX = HEX[0] + HEX[0] + HEX[1] + HEX[1] + HEX[2] + HEX[2];
+	}
+
+	if (!/^[0-9a-f]{6}$/i.test(HEX)) {
+		throw new Error("Invalid HEX color.");
+	}
+
+	return HEX;
+};
+
+/*-----------------------------------------------------------------------------------------------*/
+
+export const HexToRGB = (H) => {
+	const HEX = normalizeHex(H);
+
+	return [
+		Number.parseInt(HEX.slice(0, 2), 16),
+		Number.parseInt(HEX.slice(2, 4), 16),
+		Number.parseInt(HEX.slice(4, 6), 16),
+	];
 };
 
 /*-----------------------------------------------------------------------------------------------*/
 
 export const HexToHSL = (H) => {
-	const rgb = HexToRGB(H);
-	let r = rgb[0];
-	let g = rgb[1];
-	let b = rgb[2];
+	const [R, G, B] = HexToRGB(H);
 
-	r /= 255;
-	g /= 255;
-	b /= 255;
+	const r = R / 255;
+	const g = G / 255;
+	const b = B / 255;
 	const cmin = Math.min(r, g, b);
 	const cmax = Math.max(r, g, b);
 	const delta = cmax - cmin;
@@ -54,58 +69,56 @@ export const HexToHSL = (H) => {
 
 /*-----------------------------------------------------------------------------------------------*/
 
+// Returns [r, g, b] as integers in the 0-255 range.
 export const HSLToRGB = (h, s, l) => {
-	const S = s / 100;
-	const L = l / 100;
+	const H = ((h % 360) + 360) % 360; // normalize hue to [0, 360)
+	const S = Math.min(Math.max(s, 0), 100) / 100;
+	const L = Math.min(Math.max(l, 0), 100) / 100;
 
 	const c = (1 - Math.abs(2 * L - 1)) * S;
-	const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+	const x = c * (1 - Math.abs(((H / 60) % 2) - 1));
 	const m = L - c / 2;
 	let r = 0;
 	let g = 0;
 	let b = 0;
 
-	if (0 <= h && h < 60) {
+	if (H < 60) {
 		r = c;
 		g = x;
 		b = 0;
-	} else if (60 <= h && h < 120) {
+	} else if (H < 120) {
 		r = x;
 		g = c;
 		b = 0;
-	} else if (120 <= h && h < 180) {
+	} else if (H < 180) {
 		r = 0;
 		g = c;
 		b = x;
-	} else if (180 <= h && h < 240) {
+	} else if (H < 240) {
 		r = 0;
 		g = x;
 		b = c;
-	} else if (240 <= h && h < 300) {
+	} else if (H < 300) {
 		r = x;
 		g = 0;
 		b = c;
-	} else if (300 <= h && h < 360) {
+	} else {
 		r = c;
 		g = 0;
 		b = x;
 	}
-	// Having obtained RGB, convert channels to hex
-	r = Math.round((r + m) * 255).toString(16);
-	g = Math.round((g + m) * 255).toString(16);
-	b = Math.round((b + m) * 255).toString(16);
 
-	return [r, g, b];
+	return [
+		Math.round((r + m) * 255),
+		Math.round((g + m) * 255),
+		Math.round((b + m) * 255),
+	];
 };
 
 /*-----------------------------------------------------------------------------------------------*/
 
 export const HSLToHex = (h, s, l) => {
-	const rgb = HSLToRGB(h, s, l);
-
-	rgb[0] = padZero(rgb[0]);
-	rgb[1] = padZero(rgb[1]);
-	rgb[2] = padZero(rgb[2]);
+	const rgb = HSLToRGB(h, s, l).map((channel) => padZero(channel.toString(16)));
 
 	return `#${rgb[0]}${rgb[1]}${rgb[2]}`;
 };
@@ -113,19 +126,8 @@ export const HSLToHex = (h, s, l) => {
 /*-----------------------------------------------------------------------------------------------*/
 
 export const invertColor = (hex) => {
-	let HEX = hex;
+	const HEX = normalizeHex(hex);
 
-	if (hex.indexOf("#") === 0) {
-		HEX = hex.slice(1);
-	}
-	// convert 3-digit hex to 6-digits.
-	if (HEX.length === 3) {
-		HEX = HEX[0] + HEX[0] + HEX[1] + HEX[1] + HEX[2] + HEX[2];
-	}
-
-	if (HEX.length !== 6) {
-		throw new Error("Invalid HEX color.");
-	}
 	// invert color components
 	const r = (255 - Number.parseInt(HEX.slice(0, 2), 16)).toString(16);
 	const g = (255 - Number.parseInt(HEX.slice(2, 4), 16)).toString(16);
@@ -142,7 +144,7 @@ export const getColorForPositiveInteger = (
 	lightness = 50,
 ) => {
 	if (num < 0 || !Number.isInteger(num)) {
-		throw new Error("Input must be a positive integer");
+		throw new Error("Input must be a non-negative integer");
 	}
 	if (saturation < 0 || saturation > 100) {
 		throw new Error("Saturation must be a value between 0 and 100");

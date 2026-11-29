@@ -1,27 +1,43 @@
 /*---------------------------------------------------------------------------------------*/
 
-export const DecimaltoDMS = (coordinate) => {
-	const absolute = Math.abs(coordinate);
-	const degrees = Math.floor(absolute);
-	const minutesNotTruncated = (absolute - degrees) * 60;
-	const minutes = Math.floor(minutesNotTruncated);
-	const seconds = Math.floor((minutesNotTruncated - minutes) * 60);
+// `precision` = number of decimal digits kept for the seconds (default 0).
+export const DecimalToDMS = (coordinate, precision = 0) => {
+	const factor = 10 ** precision;
+	// work on (scaled) total seconds to avoid floating point drift and handle carries (59.9999″ -> 1′)
+	const totalSeconds =
+		Math.round(Math.abs(coordinate) * 3600 * factor) / factor;
+	const degrees = Math.floor(totalSeconds / 3600);
+	const minutes = Math.floor((totalSeconds - degrees * 3600) / 60);
+	const seconds = +(totalSeconds - degrees * 3600 - minutes * 60).toFixed(
+		precision,
+	);
 
 	return {
 		deg: degrees,
 		min: minutes,
 		sec: seconds,
 		text: `${degrees}° ${minutes}′ ${seconds}″`,
-		html: `${degrees}&#176; ${minutes}&#180; ${seconds}&#733;`,
+		html: `${degrees}&#176; ${minutes}&#8242; ${seconds}&#8243;`,
 	};
 };
+
+/** @deprecated use DecimalToDMS */
+export const DecimaltoDMS = DecimalToDMS;
 
 /*---------------------------------------------------------------------------------------*/
 
 export const DMSToDecimal = (degrees, minutes, seconds, direction) => {
-	let dd = Number(degrees) + Number(minutes) / 60 + Number(seconds) / (60 * 60);
+	const isNegative = String(degrees).trim().startsWith("-");
+	let dd =
+		Math.abs(Number(degrees)) +
+		Number(minutes || 0) / 60 +
+		Number(seconds || 0) / (60 * 60);
 
-	if (direction === "S" || direction === "W") {
+	const dir = String(direction || "")
+		.trim()
+		.toUpperCase();
+
+	if (isNegative || dir === "S" || dir === "W") {
 		dd = dd * -1;
 	} // Don't do anything for N or E
 	return dd;
@@ -29,10 +45,10 @@ export const DMSToDecimal = (degrees, minutes, seconds, direction) => {
 
 /*---------------------------------------------------------------------------------------*/
 
-export const formatDecimalToDMS = (lat, lng) => {
-	const latitude = DecimaltoDMS(lat);
+export const formatDecimalToDMS = (lat, lng, precision = 0) => {
+	const latitude = DecimalToDMS(lat, precision);
 	const latitudeCardinal = lat >= 0 ? "N" : "S";
-	const longitude = DecimaltoDMS(lng);
+	const longitude = DecimalToDMS(lng, precision);
 	const longitudeCardinal = lng >= 0 ? "E" : "W";
 
 	return {
@@ -40,22 +56,38 @@ export const formatDecimalToDMS = (lat, lng) => {
 		lng: longitude.text,
 		latCardinal: latitudeCardinal,
 		lngCardinal: longitudeCardinal,
-		text: `${latitude.text} ${latitudeCardinal} , ${longitude.text} ${longitudeCardinal}`,
-		html: `${latitude.html} ${latitudeCardinal} , ${longitude.html} ${longitudeCardinal}`,
+		text: `${latitude.text} ${latitudeCardinal}, ${longitude.text} ${longitudeCardinal}`,
+		html: `${latitude.html} ${latitudeCardinal}, ${longitude.html} ${longitudeCardinal}`,
 	};
 };
 
 /*---------------------------------------------------------------------------------------*/
 
+// Parses a DMS string such as `10° 30′ 15.5″ N` or `-10 30 15.5`.
+const parseDMS = (value) => {
+	const str = String(value);
+	const numbers = str.match(/-?\d+(?:\.\d+)?/g) || [];
+	const direction = (str.replace(/[\d.\-\s]/g, "").match(/[NSEW]/i) || [""])[0];
+
+	return DMSToDecimal(numbers[0], numbers[1], numbers[2], direction);
+};
+
+// Accepts two DMS strings, or the object returned by formatDecimalToDMS.
 export const formatDMSToDecimal = (lat, lng) => {
-	let parts = lat.split(/[^\d\w]+/);
-	const latDecimal = DMSToDecimal(parts[0], parts[1], parts[2], parts[3]);
-	parts = lng.split(/[^\d\w]+/);
-	const lngDecimal = DMSToDecimal(parts[0], parts[1], parts[2], parts[3]);
+	let LAT = lat;
+	let LNG = lng;
+
+	if (lat && typeof lat === "object") {
+		LAT = `${lat.lat} ${lat.latCardinal || ""}`;
+		LNG = `${lat.lng} ${lat.lngCardinal || ""}`;
+	}
+
+	const latDecimal = parseDMS(LAT);
+	const lngDecimal = parseDMS(LNG);
 
 	return {
-		lat: Number(latDecimal),
-		lng: Number(lngDecimal),
+		lat: latDecimal,
+		lng: lngDecimal,
 		text: `${latDecimal},${lngDecimal}`,
 	};
 };
@@ -65,7 +97,7 @@ export const formatDMSToDecimal = (lat, lng) => {
 export const haversineDistance = (lat1, lng1, lat2, lng2) => {
 	const rad = (x) => (x * Math.PI) / 180;
 
-	const R = 6378137; // Earth’s mean radius in meter
+	const R = 6371008.8; // Earth’s mean radius in meters (IUGG)
 	const dLat = rad(lat2 - lat1);
 	const dLong = rad(lng2 - lng1);
 	const a =
@@ -81,52 +113,59 @@ export const haversineDistance = (lat1, lng1, lat2, lng2) => {
 
 /*---------------------------------------------------------------------------------------*/
 
+// Accepts both [lat, lng] arrays and {lat, lng} objects.
+const toLatLng = (coord) =>
+	Array.isArray(coord)
+		? { lat: coord[0], lng: coord[1] }
+		: { lat: coord?.lat, lng: coord?.lng };
+
+// Returns the part of the polyline going from startCoord to endCoord (in that direction).
 export const polylineSegment = (
 	polylineCoords,
 	startCoord,
 	endCoord,
 	tolerance = 0.00001,
 ) => {
-	let startIndex = -1;
-	let endIndex = -1;
+	const start = toLatLng(startCoord);
+	const end = toLatLng(endCoord);
 
-	for (let i = 0; i < polylineCoords.length; i++) {
-		const coord = polylineCoords[i];
+	const matches = (coord, target) => {
+		const { lat, lng } = toLatLng(coord);
+		return (
+			Math.abs(lat - target.lat) < tolerance &&
+			Math.abs(lng - target.lng) < tolerance
+		);
+	};
 
-		const lat = coord.lat || coord[0];
-		const lng = coord.lng || coord[1];
+	const startIndex = polylineCoords.findIndex((coord) => matches(coord, start));
 
-		const startLat = startCoord.lat || startCoord[0];
-		const startLng = startCoord.lng || startCoord[1];
-
-		const endLat = endCoord.lat || endCoord[0];
-		const endLng = endCoord.lng || endCoord[1];
-
-		if (
-			Math.abs(lat - startLat) < tolerance &&
-			Math.abs(lng - startLng) < tolerance
-		) {
-			startIndex = i;
-		}
-
-		if (
-			Math.abs(lat - endLat) < tolerance &&
-			Math.abs(lng - endLng) < tolerance
-		) {
-			endIndex = i;
-		}
-	}
-
-	if (startIndex === -1 || endIndex === -1) {
-		console.warn("Start or end coordinate not found in polyline");
+	if (startIndex === -1) {
+		console.warn("Start coordinate not found in polyline");
 		return [];
 	}
 
-	if (startIndex > endIndex) {
-		[startIndex, endIndex] = [endIndex, startIndex];
+	// first occurrence of the end point after the start point
+	let endIndex = -1;
+	for (let i = startIndex; i < polylineCoords.length; i++) {
+		if (matches(polylineCoords[i], end)) {
+			endIndex = i;
+			break;
+		}
 	}
 
-	return polylineCoords.slice(startIndex, endIndex + 1);
+	if (endIndex !== -1) {
+		return polylineCoords.slice(startIndex, endIndex + 1);
+	}
+
+	// otherwise the nearest occurrence before the start point: walk the polyline backwards
+	for (let i = startIndex - 1; i >= 0; i--) {
+		if (matches(polylineCoords[i], end)) {
+			return polylineCoords.slice(i, startIndex + 1).reverse();
+		}
+	}
+
+	console.warn("End coordinate not found in polyline");
+	return [];
 };
 
 /*---------------------------------------------------------------------------------------*/
@@ -137,7 +176,8 @@ export const reverseCoordinates = (coords) => {
 	}
 
 	if (typeof coords[0] === "number") {
-		return [coords[1], coords[0]];
+		// swap the first two values, keep any extra ones (e.g. altitude)
+		return [coords[1], coords[0], ...coords.slice(2)];
 	}
 
 	return coords.map((coord) => reverseCoordinates(coord));
