@@ -45,7 +45,7 @@ export const urlify = (txt, attributes) => {
 	else if (attributes) attributesString = attributes;
 
 	attributesString = attributesString.trim();
-	if (attributesString) attributesString = " " + attributesString;
+	if (attributesString) attributesString = ` ${attributesString}`;
 
 	return txt.replaceAll(new RegExp(RX_URL, "gim"), (match) => {
 		const trailing = match.match(RX_TRAILING_PUNCTUATION)?.[0] ?? "";
